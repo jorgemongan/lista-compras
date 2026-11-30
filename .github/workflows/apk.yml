@@ -1,0 +1,32 @@
+# Compila un APK instalable en los servidores de GitHub cada vez que se sube código
+# (o a mano desde la pestaña Actions > "Compilar APK" > Run workflow).
+# El APK queda para descargar en la ejecución, sección "Artifacts".
+name: Compilar APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npm test
+      - run: npx expo prebuild --platform android --no-install
+      - name: Compilar
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lista-compras-apk
+          path: android/app/build/outputs/apk/release/*.apk
