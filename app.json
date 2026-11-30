@@ -2,7 +2,7 @@
   "expo": {
     "name": "Lista de compras",
     "slug": "lista-compras",
-    "version": "0.2.1",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -19,11 +19,20 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "ar.qdata.listacompras",
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "backgroundColor": "#f4f1ec"
+    "backgroundColor": "#f4f1ec",
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "La app usa el micrófono para que dictes lo que hay que comprar.",
+          "speechRecognitionPermission": "La app reconoce tu voz para anotar los productos."
+        }
+      ]
+    ]
   }
 }

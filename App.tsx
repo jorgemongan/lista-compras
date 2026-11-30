@@ -20,6 +20,7 @@ import * as Haptics from 'expo-haptics';
 import { Fila } from './src/components/Fila';
 import { cargar, guardar, nuevoId, type Item } from './src/lib/almacen';
 import { adivinarCategoria } from './src/lib/categorias';
+import { hayDictado, useDictado } from './src/lib/dictado';
 import { interpretar } from './src/lib/interpretar';
 import { agregarProductos, agruparPorRubro, textoParaCompartir } from './src/lib/lista';
 import { claro, oscuro, type Tema } from './src/tema';
@@ -71,8 +72,11 @@ function Pantalla() {
     timerAviso.current = setTimeout(() => setAviso(null), 5000);
   }
 
-  async function anotar() {
-    const t = texto.trim();
+  const dictado = useDictado((t) => anotar(t));
+  const escuchando = dictado.estado === 'escuchando';
+
+  async function anotar(dicho?: string) {
+    const t = (dicho ?? texto).trim();
     if (!t || ocupado) return;
     setOcupado(true);
     setEstado('Ordenando…');
@@ -165,28 +169,49 @@ function Pantalla() {
                 <Text style={s.ayuda}>¿Qué hay que comprar?</Text>
                 <TextInput
                   style={s.entrada}
-                  value={texto}
+                  value={escuchando ? dictado.texto : texto}
                   onChangeText={setTexto}
+                  editable={!escuchando}
                   placeholder="Ej.: leche, 2 kilos de papas y detergente"
                   placeholderTextColor={tema.apagado}
                   multiline
                   submitBehavior="blurAndSubmit"
                   returnKeyType="done"
-                  onSubmitEditing={anotar}
+                  onSubmitEditing={() => anotar()}
                   accessibilityLabel="Qué hay que comprar"
                 />
-                <Pressable
-                  style={[s.boton, s.botonPri, (ocupado || !texto.trim()) && s.botonOff]}
-                  onPress={anotar}
-                  disabled={ocupado || !texto.trim()}
-                >
-                  {ocupado ? (
-                    <ActivityIndicator color={tema.sobreAcento} />
-                  ) : (
-                    <Text style={[s.botonTxt, { color: tema.sobreAcento }]}>Anotar</Text>
+                <View style={s.filaBotones}>
+                  {hayDictado && (
+                    <Pressable
+                      style={[s.mic, escuchando && s.micOn]}
+                      onPress={escuchando ? dictado.parar : dictado.empezar}
+                      disabled={ocupado}
+                      accessibilityRole="button"
+                      accessibilityLabel={escuchando ? 'Terminar de dictar' : 'Dictar'}
+                    >
+                      <Microfono color={escuchando ? tema.sobreAcento : tema.fondo} />
+                    </Pressable>
                   )}
-                </Pressable>
-                <Text style={s.ayuda}>Para dictar, tocá el micrófono del teclado.</Text>
+                  <Pressable
+                    style={[s.boton, s.botonPri, (ocupado || escuchando || !texto.trim()) && s.botonOff]}
+                    onPress={() => anotar()}
+                    disabled={ocupado || escuchando || !texto.trim()}
+                  >
+                    {ocupado ? (
+                      <ActivityIndicator color={tema.sobreAcento} />
+                    ) : (
+                      <Text style={[s.botonTxt, { color: tema.sobreAcento }]}>Anotar</Text>
+                    )}
+                  </Pressable>
+                </View>
+                <Text style={[s.ayuda, !!dictado.error && { color: tema.acento }]}>
+                  {dictado.error ||
+                    (escuchando
+                      ? 'Escuchando… decí los productos haciendo una pausa entre cada uno. Tocá el micrófono para terminar.'
+                      : hayDictado
+                        ? 'Tocá el micrófono y decí lo que hay que comprar.'
+                        : 'Para dictar, tocá el micrófono del teclado.')}
+                </Text>
               </View>
               {!!estado && <Text style={s.estado} accessibilityLiveRegion="polite">{estado}</Text>}
 
@@ -313,6 +338,16 @@ const estilos = (t: Tema) =>
     botonPri: { backgroundColor: t.acento, borderColor: t.acento },
     botonOff: { opacity: 0.5 },
     botonTxt: { fontSize: 16, fontWeight: '700', color: t.tinta },
+    filaBotones: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+    mic: {
+      width: 58,
+      height: 58,
+      borderRadius: 29,
+      backgroundColor: t.tinta,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    micOn: { backgroundColor: t.acento, transform: [{ scale: 1.08 }] },
     estado: { fontSize: 13, color: t.apagado, marginTop: 10, marginHorizontal: 4 },
     rubro: { fontSize: 13, fontWeight: '700', color: t.apagado, marginTop: 22, marginBottom: 8, marginHorizontal: 4 },
     lista: {
@@ -340,3 +375,25 @@ const estilos = (t: Tema) =>
     avisoTxt: { color: t.fondo, fontSize: 15, flexShrink: 1 },
     avisoBtn: { color: t.acento, fontSize: 15, fontWeight: '700' },
   });
+
+function Microfono({ color }: { color: string }) {
+  // Dibujado con vistas para no sumar una librería de íconos.
+  return (
+    <View style={{ alignItems: 'center' }}>
+      <View style={{ width: 12, height: 20, borderRadius: 6, backgroundColor: color }} />
+      <View
+        style={{
+          width: 20,
+          height: 10,
+          marginTop: -4,
+          borderBottomLeftRadius: 10,
+          borderBottomRightRadius: 10,
+          borderWidth: 2.5,
+          borderTopWidth: 0,
+          borderColor: color,
+        }}
+      />
+      <View style={{ width: 2.5, height: 5, backgroundColor: color }} />
+    </View>
+  );
+}
