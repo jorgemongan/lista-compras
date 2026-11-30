@@ -36,7 +36,7 @@ El plan gratis de Expo alcanza para compilar varias veces por mes.
 
 ### Opción B: con GitHub Actions
 
-Si subís el proyecto a un repositorio de GitHub, el archivo `.github/workflows/apk.yml` compila el APK solo en cada subida. Se descarga desde la pestaña Actions, en la ejecución "Compilar APK", sección Artifacts (viene en un .zip con el APK adentro). Este APK está firmado con una clave de prueba: sirve para instalar y probar, no para la Play Store.
+Si subís el proyecto a un repositorio de GitHub, el archivo `.github/workflows/apk.yml` compila el APK solo en cada subida. El APK queda publicado en la sección Releases del repositorio (desde el celular: abrir el último Release y tocar el .apk). Este APK está firmado con una clave de prueba: sirve para instalar y probar, no para la Play Store.
 
 ## Backend con Claude (opcional)
 
