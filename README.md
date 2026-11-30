@@ -1,4 +1,4 @@
-# Lista de compras (app nativa) — v0.2.1
+# Lista de compras (app nativa) — v0.3.1
 
 App para Android y iPhone hecha con Expo (SDK 58, React Native). Tiene las dos pantallas de la alfa web:
 

@@ -36,3 +36,14 @@ test('no duplica pendientes y actualiza cantidad', () => {
   assert.equal(agruparPorRubro(b.items)[0].categoria, 'Lácteos y fiambres');
   assert.match(textoParaCompartir(b.items), /\*Panadería\*\n- Pan/);
 });
+
+const nombres = (t: string) => separarLocal(t).map((p) => (p.cantidad ? `${p.nombre} (${p.cantidad})` : p.nombre));
+
+test('separa palabras dictadas de corrido', () => {
+  assert.deepEqual(nombres('chocolate gaseosas cigarrillos'), ['Chocolate', 'Gaseosas', 'Cigarrillos']);
+  assert.deepEqual(nombres('leche descremada pan lactal papel higiénico'), ['Leche descremada', 'Pan lactal', 'Papel higiénico']);
+  assert.deepEqual(nombres('dulce de leche queso rallado coca cola'), ['Dulce de leche', 'Queso rallado', 'Coca cola']);
+  assert.deepEqual(nombres('leche dos kilos de papas tomate'), ['Leche', 'Papas (2 kilos)', 'Tomate']);
+  assert.deepEqual(nombres('agua con gas jabón en polvo la yerba'), ['Agua con gas', 'Jabón en polvo', 'Yerba']);
+  assert.deepEqual(nombres('tres latas de atún arroz'), ['Atún (3 latas)', 'Arroz']);
+});
