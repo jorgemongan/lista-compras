@@ -47,11 +47,11 @@ export function agruparPorRubro<T extends ItemBase>(items: T[]) {
 }
 
 /** Texto con formato de WhatsApp (negritas con asteriscos) de lo que falta comprar. */
-export function textoParaCompartir(items: ItemBase[]): string {
+export function textoParaCompartir(items: ItemBase[], titulo = 'Lista de compras'): string {
   const bloques = CATEGORIAS.map((c) => {
     const l = items.filter((i) => i.categoria === c && !i.comprado);
     if (!l.length) return '';
     return `*${c}*\n` + l.map((i) => `- ${i.nombre}${i.cantidad ? ` (${i.cantidad})` : ''}`).join('\n');
   }).filter(Boolean);
-  return bloques.length ? `🛒 Lista de compras\n\n${bloques.join('\n\n')}` : 'La lista está vacía.';
+  return bloques.length ? `🛒 ${titulo}\n\n${bloques.join('\n\n')}` : 'La lista está vacía.';
 }

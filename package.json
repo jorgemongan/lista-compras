@@ -23,7 +23,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "test": "node --test test/separador.test.ts",
+    "test": "node --test test/separador.test.ts test/listas.test.ts",
     "backend": "node server/index.mjs",
     "typecheck": "tsc --noEmit"
   },

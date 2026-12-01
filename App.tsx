@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,14 +19,25 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 
 import { Fila } from './src/components/Fila';
-import { cargar, guardar, nuevoId, type Item } from './src/lib/almacen';
+import { Historial, NuevaLista, SelectorListas } from './src/components/Listas';
+import { cargar, guardar, nuevoId, type Estado, type Item, type Lista } from './src/lib/almacen';
 import { adivinarCategoria } from './src/lib/categorias';
 import { hayDictado, useDictado } from './src/lib/dictado';
 import { interpretar } from './src/lib/interpretar';
 import { agregarProductos, agruparPorRubro, textoParaCompartir } from './src/lib/lista';
+import {
+  ID_SUPER,
+  abiertas,
+  cambiarItems,
+  cerrarLista,
+  crearLista,
+  elegir,
+  eliminarDelHistorial,
+  historial,
+} from './src/lib/listas';
 import { claro, oscuro, type Tema } from './src/tema';
 
-type Vista = 'anotar' | 'super';
+type Vista = 'anotar' | 'super' | 'historial';
 type Aviso = { texto: string; deshacer?: () => void } | null;
 
 export default function App() {
@@ -41,8 +53,9 @@ function Pantalla() {
   const tema = esquema === 'dark' ? oscuro : claro;
   const s = useMemo(() => estilos(tema), [tema]);
 
-  const [items, setItems] = useState<Item[]>([]);
+  const [estadoListas, setEstadoListas] = useState<Estado>({ listas: [], activa: ID_SUPER });
   const [cargado, setCargado] = useState(false);
+  const [creando, setCreando] = useState(false);
   const [vista, setVista] = useState<Vista>('anotar');
   const [texto, setTexto] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -53,16 +66,32 @@ function Pantalla() {
 
   // Cargar al abrir y guardar en cada cambio.
   useEffect(() => {
-    cargar().then((l) => {
-      setItems(l);
+    cargar().then((e) => {
+      setEstadoListas(e);
       setCargado(true);
     });
   }, []);
   useEffect(() => {
-    if (cargado) guardar(items);
-  }, [items, cargado]);
+    if (cargado) guardar(estadoListas);
+  }, [estadoListas, cargado]);
 
-  const pendientes = items.filter((i) => !i.comprado).length;
+  const listasAbiertas = abiertas(estadoListas.listas);
+  const listasCerradas = historial(estadoListas.listas);
+  const activa: Lista | undefined = listasAbiertas.find((l) => l.id === estadoListas.activa);
+  const idActiva = activa?.id ?? ID_SUPER;
+  const items: Item[] = activa?.items ?? [];
+  const nombreActiva = activa?.nombre ?? 'Súper';
+
+  // Último estado, para que lo dictado (que termina más tarde) no trabaje con una copia vieja.
+  const ref = useRef(estadoListas);
+  ref.current = estadoListas;
+
+  /** Cambia los productos de una lista. Se indica cuál, para que Deshacer actúe sobre la lista correcta. */
+  function enLista(id: string, cambio: (l: Item[]) => Item[]) {
+    setEstadoListas((e) => cambiarItems(e, id, cambio));
+  }
+  const setItems = (cambio: (l: Item[]) => Item[]) => enLista(idActiva, cambio);
+
   const ultimos = [...items].sort((a, b) => b.creado - a.creado).slice(0, 8);
   const grupos = agruparPorRubro(items);
 
@@ -78,10 +107,13 @@ function Pantalla() {
   async function anotar(dicho?: string) {
     const t = (dicho ?? texto).trim();
     if (!t || ocupado) return;
+    // Lo anotado va a la lista que estaba elegida al empezar, aunque se cambie mientras se ordena.
+    const destino = idActiva;
     setOcupado(true);
     setEstado('Ordenando…');
     const { productos } = await interpretar(t);
-    const r = agregarProductos(items, productos, (p, creado) => ({
+    const actuales = ref.current.listas.find((l) => l.id === destino && !l.cerrada)?.items ?? [];
+    const r = agregarProductos(actuales, productos, (p, creado) => ({
       id: nuevoId(),
       nombre: p.nombre,
       cantidad: p.cantidad,
@@ -89,7 +121,7 @@ function Pantalla() {
       comprado: false,
       creado,
     }));
-    setItems(r.items);
+    enLista(destino, () => r.items);
     setRecientes(new Set(r.tocados));
     setTexto('');
     setOcupado(false);
@@ -107,8 +139,9 @@ function Pantalla() {
   }
 
   function quitar(item: Item) {
-    setItems((l) => l.filter((i) => i.id !== item.id));
-    avisar(`Quitaste ${item.nombre}`, () => setItems((l) => [...l, item]));
+    const id = idActiva;
+    enLista(id, (l) => l.filter((i) => i.id !== item.id));
+    avisar(`Quitaste ${item.nombre}`, () => enLista(id, (l) => [...l, item]));
   }
 
   function editar(id: string, nombre: string, cantidad: string) {
@@ -120,21 +153,73 @@ function Pantalla() {
   function borrarComprados() {
     const idos = items.filter((i) => i.comprado);
     if (!idos.length) return;
-    setItems((l) => l.filter((i) => !i.comprado));
-    avisar(`Borraste ${idos.length} comprado${idos.length > 1 ? 's' : ''}`, () => setItems((l) => [...l, ...idos]));
+    const id = idActiva;
+    enLista(id, (l) => l.filter((i) => !i.comprado));
+    avisar(`Borraste ${idos.length} comprado${idos.length > 1 ? 's' : ''}`, () => enLista(id, (l) => [...l, ...idos]));
   }
+
+  const tituloCompartir = activa?.fija ? 'Lista de compras' : `Lista de compras: ${nombreActiva}`;
 
   async function compartir() {
     try {
-      await Share.share({ message: textoParaCompartir(items) });
+      await Share.share({ message: textoParaCompartir(items, tituloCompartir) });
     } catch {
       avisar('No se pudo abrir el menú para compartir');
     }
   }
 
   async function copiar() {
-    await Clipboard.setStringAsync(textoParaCompartir(items));
+    await Clipboard.setStringAsync(textoParaCompartir(items, tituloCompartir));
     avisar('Lista copiada, lista para pegar en WhatsApp');
+  }
+
+  function cambiarLista(id: string) {
+    if (id === idActiva) return;
+    Haptics.selectionAsync().catch(() => {});
+    setEstadoListas((e) => elegir(e, id));
+    setRecientes(new Set());
+    setEstado('');
+  }
+
+  function nuevaLista(nombre: string) {
+    setCreando(false);
+    setEstadoListas((e) => crearLista(e, nuevoId(), nombre));
+    setRecientes(new Set());
+    setEstado('');
+    setVista('anotar');
+  }
+
+  function terminarLista() {
+    if (!activa || activa.fija) return;
+    const { id, nombre } = activa;
+    const faltan = activa.items.filter((i) => !i.comprado).length;
+    Alert.alert(
+      `Terminar "${nombre}"`,
+      (faltan ? `Quedan ${faltan} sin tildar; se guardan como "no se compró". ` : '') +
+        'La lista pasa al historial y ya no se puede modificar.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Terminar',
+          onPress: () => {
+            setEstadoListas((e) => cerrarLista(e, id));
+            setRecientes(new Set());
+            setVista('anotar');
+            // Deshacer solo sirve para un toque sin querer: la lista vuelve tal cual estaba.
+            avisar(`"${nombre}" pasó al historial`, () =>
+              setEstadoListas((e) => ({
+                listas: e.listas.map((l) => (l.id === id ? { ...l, cerrada: undefined } : l)),
+                activa: id,
+              })),
+            );
+          },
+        },
+      ],
+    );
+  }
+
+  function eliminarHistorial(l: Lista) {
+    setEstadoListas((e) => eliminarDelHistorial(e, l.id));
   }
 
   return (
@@ -142,10 +227,29 @@ function Pantalla() {
       <StatusBar style={esquema === 'dark' ? 'light' : 'dark'} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={s.encabezado}>
-          <Text style={s.titulo}>Lista de compras</Text>
-          {items.length > 0 && <Text style={s.cuenta}>{pendientes} por comprar</Text>}
+          <Text style={s.titulo}>{vista === 'historial' ? 'Historial' : 'Lista de compras'}</Text>
+          {vista === 'historial' ? (
+            <Pressable onPress={() => setVista('anotar')} hitSlop={10} accessibilityRole="button">
+              <Text style={s.enlace}>Volver</Text>
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => setVista('historial')} hitSlop={10} accessibilityRole="button">
+              <Text style={s.enlace}>Historial{listasCerradas.length ? ` (${listasCerradas.length})` : ''}</Text>
+            </Pressable>
+          )}
         </View>
 
+        {vista !== 'historial' && (
+          <SelectorListas
+            listas={listasAbiertas}
+            activa={idActiva}
+            tema={tema}
+            onElegir={cambiarLista}
+            onNueva={() => setCreando(true)}
+          />
+        )}
+
+        {vista !== 'historial' && (
         <View style={s.pestanias} accessibilityRole="tablist">
           {(['anotar', 'super'] as const).map((v) => (
             <Pressable
@@ -161,12 +265,17 @@ function Pantalla() {
             </Pressable>
           ))}
         </View>
+        )}
 
         <ScrollView contentContainerStyle={s.contenido} keyboardShouldPersistTaps="handled">
-          {vista === 'anotar' ? (
+          {vista === 'historial' ? (
+            <Historial listas={listasCerradas} tema={tema} onEliminar={eliminarHistorial} />
+          ) : vista === 'anotar' ? (
             <>
               <View style={s.tarjeta}>
-                <Text style={s.ayuda}>¿Qué hay que comprar?</Text>
+                <Text style={s.ayuda}>
+                  {activa?.fija ? '¿Qué hay que comprar?' : `¿Qué hay que comprar para ${nombreActiva}?`}
+                </Text>
                 <TextInput
                   style={s.entrada}
                   value={escuchando ? dictado.texto : texto}
@@ -267,10 +376,17 @@ function Pantalla() {
               >
                 <Text style={[s.botonTxt, { color: tema.sobreAcento }]}>Borrar lo comprado</Text>
               </Pressable>
+              {activa && !activa.fija && (
+                <Pressable style={[s.boton, { marginTop: 10 }]} onPress={terminarLista} accessibilityHint="La lista pasa al historial">
+                  <Text style={s.botonTxt}>Terminar lista "{nombreActiva}"</Text>
+                </Pressable>
+              )}
             </>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <NuevaLista visible={creando} tema={tema} onCrear={nuevaLista} onCancelar={() => setCreando(false)} />
 
       {aviso && (
         <SafeAreaView edges={['bottom']} style={s.avisoCaja} pointerEvents="box-none">
@@ -306,7 +422,7 @@ const estilos = (t: Tema) =>
       paddingBottom: 12,
     },
     titulo: { fontSize: 30, fontWeight: '800', color: t.tinta, letterSpacing: -0.3 },
-    cuenta: { fontSize: 14, color: t.apagado },
+    enlace: { fontSize: 15, fontWeight: '700', color: t.acento },
     pestanias: {
       flexDirection: 'row',
       marginHorizontal: 16,
